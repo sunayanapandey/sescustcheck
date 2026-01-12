@@ -118,45 +118,40 @@ aws cloudformation create-stack `
   aws cloudformation describe-stacks --stack-name ses-test-stack --query 'Stacks[0].StackStatus'
   ```
 
-### Phase 4: Automated Verification (AI Will Check)
+### Phase 4: Test Email Sending
 
-**After you've deployed, run the verification script:**
+**After you've deployed, test email sending and event tracking:**
 
 ```powershell
-.\verify-stack.ps1
+python test-email-sending.py `
+  --stack-name "ses-test-stack" `
+  --from-email "test@yourdomain.com" `
+  --to-email "recipient@example.com" `
+  --region "us-east-1"
 ```
 
-Or with custom stack name/region:
+**The test script will:**
+
+1. ✅ Retrieve stack information
+2. ✅ Check SES domain identity status
+3. ✅ Check if SES is in sandbox or production mode
+4. ✅ Send HTML email with clickable link
+5. ✅ Verify SNS subscription status
+6. ✅ Provide instructions for testing open/click events
+
+**Note:** The script uses boto3 (AWS Python SDK). If not installed, it will attempt to install it automatically, or you can install manually:
 ```powershell
-.\verify-stack.ps1 -StackName "your-stack-name" -Region "us-west-2"
+pip install boto3
 ```
-
-**The verification script will check:**
-
-1. ✅ AWS credentials are valid
-2. ✅ Stack exists and is in good state
-3. ✅ All 6 resources created successfully:
-   - SesIdentity (SES Email Identity)
-   - TrackingConfigSet (SES Configuration Set)
-   - SesEventsTopic (SNS Topic)
-   - SesEventsTopicPolicy (SNS Topic Policy)
-   - SesEventDestination (SES Event Destination)
-   - DjangoWebhookSubscription (SNS Subscription)
-4. ✅ Stack outputs (DKIM tokens) are available
-5. ✅ SES Email Identity exists and is configured
-6. ✅ SES Configuration Set exists
-7. ✅ SNS Topic exists with correct name
-8. ✅ SNS Subscription is configured
-9. ✅ No recent stack errors
 
 ### Phase 5: Review Results
 
-The verification script will provide:
-- ✅ Green checkmarks for passed checks
-- ⚠️ Yellow warnings for potential issues
-- ✗ Red X marks for failures
-- Detailed information about each resource
-- DKIM tokens that need to be added to DNS
+The test script will provide:
+- ✅ Status of stack and SES configuration
+- ✅ Email sending success/failure
+- ✅ Message ID if email was sent
+- ✅ SNS subscription information
+- ✅ Instructions for testing open/click events
 
 ### Phase 6: Post-Verification Steps
 
@@ -181,8 +176,8 @@ After successful verification:
    - Or confirm via AWS Console
 
 5. **Test Event Tracking** (optional)
-   - Use the test script: `.\test-email-sending.ps1`
-   - Or manually send a test email using SES
+   - Use the Python test script: `python test-email-sending.py`
+   - The script sends an HTML email with a clickable link
    - Check webhook.site for incoming SNS notifications
    - Verify events are being received correctly
 
@@ -195,14 +190,14 @@ aws cloudformation create-stack --stack-name ses-test-stack --template-body file
 # Check status
 aws cloudformation describe-stacks --stack-name ses-test-stack --query 'Stacks[0].StackStatus'
 
-# View outputs
+# View outputs (DKIM tokens)
 aws cloudformation describe-stacks --stack-name ses-test-stack --query 'Stacks[0].Outputs'
 
-# Run verification
-.\verify-stack.ps1
-
 # Test email sending and event tracking
-.\test-email-sending.ps1 -StackName "ses-test-stack" -FromEmail "test@yourdomain.com" -ToEmail "recipient@example.com"
+python test-email-sending.py --stack-name "ses-test-stack" --from-email "test@yourdomain.com" --to-email "recipient@example.com"
+
+# Install boto3 if needed (for Python script)
+pip install boto3
 
 # Delete stack (when done testing)
 aws cloudformation delete-stack --stack-name ses-test-stack
@@ -219,10 +214,12 @@ If verification fails:
 
 ## What to Share
 
-After running verification, share:
-- The verification output
+After running the test script, share:
+- The test script output
 - Any errors or warnings
 - Stack name and region used
+- Whether email was sent successfully
+- Whether events appeared at webhook
 
 This will help identify any issues that need fixing.
 
@@ -231,36 +228,40 @@ This will help identify any issues that need fixing.
 ## Project Files
 
 - **`customermodulecf.yaml`** - Main CloudFormation template
-- **`verify-stack.ps1`** - Automated verification script (checks if stack deployed correctly)
-- **`test-email-sending.ps1`** - Email sending test script (sends test email and verifies event tracking)
+- **`test-email-sending.py`** - Email sending test script (sends HTML email and verifies event tracking)
 - **`DEPLOYMENT_PLAN.md`** - This file (deployment guide)
-- **`WEBHOOK_SECURITY.md`** - Security considerations for webhook testing
 
 ## Testing Email Sending
 
 After deployment, test if everything works:
 
 ```powershell
-.\test-email-sending.ps1 `
-  -StackName "ses-test-stack" `
-  -FromEmail "test@yourdomain.com" `
-  -ToEmail "recipient@example.com" `
-  -Region "us-east-1"
+python test-email-sending.py `
+  --stack-name "ses-test-stack" `
+  --from-email "test@yourdomain.com" `
+  --to-email "recipient@example.com" `
+  --region "us-east-1"
 ```
 
 **What the test script does:**
-1. ✅ Verifies stack exists and retrieves configuration
+1. ✅ Retrieves stack information and configuration
 2. ✅ Checks SES domain identity and DKIM status
 3. ✅ Checks if SES is in sandbox or production mode
-4. ✅ Sends a test email using SES
-5. ✅ Monitors for SNS events
-6. ✅ Provides instructions for checking webhook endpoint
+4. ✅ Sends HTML email with clickable link using boto3
+5. ✅ Checks SNS subscription status
+6. ✅ Provides instructions for testing open/click events
+
+**Requirements:**
+- Python 3 (usually pre-installed on Windows)
+- boto3 library (script will try to install automatically, or install manually: `pip install boto3`)
+- AWS credentials configured (`aws configure`)
 
 **Important Notes:**
 - If SES is in sandbox mode, the recipient email must be verified first
 - Domain must be verified (DKIM records added) for best results
 - Events may take 1-5 minutes to arrive at webhook
 - Check your webhook endpoint (webhook.site) for incoming notifications
+- The script sends HTML email which enables open and click tracking
 
 ## Cost Information
 
