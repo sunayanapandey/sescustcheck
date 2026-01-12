@@ -1,0 +1,131 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: "Provisions SES Domain Identity, DKIM, and Event Tracking for a specific customer."
+
+Parameters:
+  CustomerDomain:
+    Type: String
+    Description: "The domain name to verify (e.g., mail.customer-startup.com)."
+    AllowedPattern: (?!-)[a-zA-Z0-9-.]{1,63}(?<!-)
+    ConstraintDescription: "Must be a valid domain name."
+
+  MasterWebhookUrl:
+    Type: String
+    Description: "The HTTPS endpoint on your Master Django App that receives SNS notifications."
+    AllowedPattern: ^https://.*
+    ConstraintDescription: "Must be a valid HTTPS URL."
+
+Resources:
+  # -------------------------------------------------------------------------
+  # 1. SES Domain Identity
+  # This registers the domain with AWS SES and requests DKIM tokens.
+  # -------------------------------------------------------------------------
+  SesIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref CustomerDomain
+      DkimSigningAttributes:
+        NextSigningKeyLength: RSA_2048_BIT
+      MailFromAttributes:
+        MailFromDomain: !Sub "bounces.${CustomerDomain}"
+        BehaviorOnMxFailure: USE_DEFAULT_VALUE
+
+  # -------------------------------------------------------------------------
+  # 2. Configuration Set
+  # A 'container' for tracking rules. You pass this name in your Django headers.
+  # -------------------------------------------------------------------------
+  TrackingConfigSet:
+    Type: AWS::SES::ConfigurationSet
+    Properties:
+      Name: "marketing-tracking-set"
+
+  # -------------------------------------------------------------------------
+  # 3. SNS Topic (The Data Pipeline)
+  # SES sends bounce/open/click data here.
+  # -------------------------------------------------------------------------
+  SesEventsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: "SES Events for Marketing App"
+
+  # -------------------------------------------------------------------------
+  # 4. SNS Topic Policy
+  # Explicitly allows the SES service to publish messages to this SNS Topic.
+  # Without this, tracking will silently fail.
+  # -------------------------------------------------------------------------
+  SesEventsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref SesEventsTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowSESToPublish
+            Effect: Allow
+            Principal:
+              Service: "ses.amazonaws.com"
+            Action: "sns:Publish"
+            Resource: !Ref SesEventsTopic
+            Condition:
+              StringEquals:
+                "AWS:SourceAccount": !Ref "AWS::AccountId"
+
+  # -------------------------------------------------------------------------
+  # 5. Event Destination
+  # Connects the Configuration Set (#2) to the SNS Topic (#3).
+  # -------------------------------------------------------------------------
+  SesEventDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    Properties:
+      ConfigurationSetName: !Ref TrackingConfigSet
+      EventDestination:
+        Name: "sns-event-destination"
+        Enabled: true
+        MatchingEventTypes:
+          - "send"
+          - "bounce"
+          - "complaint"
+          - "delivery"
+          - "open"
+          - "click"
+        SnsDestination:
+          TopicARN: !Ref SesEventsTopic
+
+  # -------------------------------------------------------------------------
+  # 6. Webhook Subscription
+  # Forwards the JSON data from SNS to your central Django application.
+  # -------------------------------------------------------------------------
+  DjangoWebhookSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref SesEventsTopic
+      Protocol: https
+      Endpoint: !Ref MasterWebhookUrl
+      # RawMessageDelivery: 'true' is often preferred for simpler JSON parsing
+      RawMessageDelivery: false 
+
+Outputs:
+  # -------------------------------------------------------------------------
+  # These values are returned to Django so you can show them in the UI.
+  # The user must copy these to their DNS provider (GoDaddy, etc).
+  # -------------------------------------------------------------------------
+  DkimTokenName1:
+    Description: "The Host Name for the 1st CNAME record"
+    Value: !GetAtt SesIdentity.DkimDNSTokenName1
+  DkimTokenValue1:
+    Description: "The Value for the 1st CNAME record"
+    Value: !GetAtt SesIdentity.DkimDNSTokenValue1
+
+  DkimTokenName2:
+    Description: "The Host Name for the 2nd CNAME record"
+    Value: !GetAtt SesIdentity.DkimDNSTokenName2
+  DkimTokenValue2:
+    Description: "The Value for the 2nd CNAME record"
+    Value: !GetAtt SesIdentity.DkimDNSTokenValue2
+
+  DkimTokenName3:
+    Description: "The Host Name for the 3rd CNAME record"
+    Value: !GetAtt SesIdentity.DkimDNSTokenName3
+  DkimTokenValue3:
+    Description: "The Value for the 3rd CNAME record"
+    Value: !GetAtt SesIdentity.DkimDNSTokenValue3
